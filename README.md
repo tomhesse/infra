@@ -5,16 +5,18 @@ Homelab infrastructure as code, managed with [OpenTofu](https://opentofu.org/).
 ## Repo layout
 
 ```
-flake.nix                   # Nix dev shell (OpenTofu, credentials)
+flake.nix                   # Nix dev shell (OpenTofu, sops, credentials)
 flake.lock                  # Pinned Nix dependencies
+.sops.yaml                  # sops recipients and which files they apply to
 tofu/
   backend.tf                # S3 backend configuration (Scaleway Object Storage)
   providers.tf              # Provider configuration and version pins (Scaleway, Hetzner Cloud)
   main.tf                   # Root module: instantiates the modules below, declares the Hetzner SSH key
   variables.tf              # Root-level input variables
   outputs.tf                # Per-service API key credentials (all sensitive)
-  terraform.tfvars          # Variable values (gitignored, contains personal data)
+  terraform.tfvars          # Non-secret variable values (gitignored, contains personal data)
   terraform.tfvars.example  # Template for the above (committed)
+  secrets.sops.json         # Storage Box passwords, sops-encrypted (committed)
   .terraform.lock.hcl       # Provider dependency lock file (committed)
   keys/
     thesse.pub              # SSH public key, uploaded to Hetzner Cloud
@@ -34,6 +36,8 @@ tofu/
 - [Nix](https://nixos.org/) with flakes enabled
 - A Scaleway account with API keys
 - A Hetzner Cloud account with an API token
+- The YubiKey holding the OpenPGP key that `tofu/secrets.sops.json` is encrypted to, plus a working
+  `gpg-agent` with `pcscd` running to reach it
 
 ## Getting started
 
@@ -52,7 +56,8 @@ The two secrets are read without echo. Variables that are already set are left a
 export them beforehand to skip the prompts or to use the shell non-interactively.
 
 Entering the shell also installs the pre-commit hooks, which format OpenTofu files, lint Nix, scan
-for secrets, and refuse to commit `terraform.tfvars` or a state file.
+for secrets, refuse to commit `terraform.tfvars`, a state file or a decrypted
+`secrets.auto.tfvars.json`, and reject a `*.sops.*` file that is not actually encrypted.
 
 The root module also needs variable values. Copy the template and fill it in:
 
@@ -60,8 +65,61 @@ The root module also needs variable values. Copy the template and fill it in:
 cp tofu/terraform.tfvars.example tofu/terraform.tfvars
 ```
 
-`terraform.tfvars` is gitignored. `organization_id`, `project_id`, `storagebox_password` and
-`owner_contact_id` are required; the rest have defaults.
+`terraform.tfvars` is gitignored and holds non-secret values only: `organization_id`, `project_id`
+and `owner_contact_id` are required, `region` has a default.
+
+The Storage Box passwords are secrets and live encrypted in `tofu/secrets.sops.json`. Decrypt them
+before running OpenTofu — see [Secrets](#secrets).
+
+## Secrets
+
+`tofu/secrets.sops.json` holds the Hetzner Storage Box root password and the
+`storagebox_subaccounts` map (per-service passwords and home directories), encrypted with
+[sops](https://github.com/getsops/sops). It is committed. Everything else in `terraform.tfvars` is
+non-secret and stays in cleartext.
+
+The only recipient is the OpenPGP key on the YubiKey (fingerprint in [.sops.yaml](.sops.yaml)), so
+every command below needs the key inserted and the user PIN.
+
+Decrypt before running OpenTofu. The output filename ends in `.auto.tfvars.json`, so OpenTofu loads
+it automatically alongside `terraform.tfvars` — no `-var-file` flag anywhere:
+
+```sh
+sops decrypt tofu/secrets.sops.json > tofu/secrets.auto.tfvars.json
+```
+
+That file is gitignored, and the pre-commit hooks refuse it by name. Remove it when done:
+
+```sh
+shred -u tofu/secrets.auto.tfvars.json
+```
+
+Neither `storagebox_password` nor `storagebox_subaccounts` has a default, so forgetting the decrypt
+step fails with "No value for required variable" rather than planning an empty subaccount map.
+
+To change a password, edit the encrypted file in place — sops decrypts to a temporary file, opens
+`$EDITOR`, and re-encrypts on save:
+
+```sh
+sops edit tofu/secrets.sops.json
+```
+
+Values are encrypted individually and the JSON keys stay in cleartext, so a password change is a
+one-line diff. Do not reformat the file; that rewrites every ciphertext.
+
+### Adding a recipient
+
+There is no second recipient and no age fallback: losing the YubiKey means the encrypted file is
+recoverable only from the offline backup of the primary key. To add a backup key, append its
+fingerprint to the `pgp` list in [.sops.yaml](.sops.yaml), then re-encrypt the existing file to the
+new recipient set:
+
+```sh
+sops updatekeys tofu/secrets.sops.json
+```
+
+`updatekeys` rewrites the recipients without changing the plaintext. Editing `.sops.yaml` alone has
+no effect on files that already exist.
 
 ## State
 
@@ -177,7 +235,8 @@ tofu output -raw secret_key
 
 ## Usage
 
-Needs `tofu/terraform.tfvars` (see [Getting started](#getting-started)).
+Needs `tofu/terraform.tfvars` (see [Getting started](#getting-started)) and a decrypted
+`tofu/secrets.auto.tfvars.json` (see [Secrets](#secrets)).
 
 ```sh
 cd tofu

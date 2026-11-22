@@ -25,12 +25,20 @@ tofu apply
 tofu output -json iam_secret_keys | jq -r '.["tem-immich"]'   # read one service's secret
 ```
 
+OpenTofu commands additionally need the Storage Box passwords decrypted (YubiKey required):
+
+```sh
+sops decrypt tofu/secrets.sops.json > tofu/secrets.auto.tfvars.json   # auto-loaded; no -var-file
+shred -u tofu/secrets.auto.tfvars.json                                # when done
+```
+
 There is no test suite; `tofu fmt`, `tofu validate`, and `tofu plan` are the full feedback loop.
 
 Entering the dev shell installs pre-commit hooks (`cachix/git-hooks.nix`). They run `tofu fmt`, the
-Nix linters, `ripsecrets`/`detect-private-keys`, and a hook that refuses to commit
-`terraform.tfvars` or any `*.tfstate` — `.gitignore` alone is advisory, and those files hold
-passwords that no pattern-based scanner recognises. Commit messages are checked by `convco`.
+Nix linters, `ripsecrets`/`detect-private-keys`, and two hooks that refuse to commit
+`terraform.tfvars`, any `*.tfstate`, a decrypted `secrets.auto.tfvars.json`, or a `*.sops.*` file
+that is not actually encrypted — `.gitignore` alone is advisory, and those files hold passwords that
+no pattern-based scanner recognises. Commit messages are checked by `convco`.
 Run everything at once with `nix build .#checks.x86_64-linux.pre-commit`.
 
 ## Two separate root modules
@@ -112,7 +120,35 @@ The state bucket ([modules/storage](tofu/modules/storage/main.tf)) and the Stora
 
 ## Secrets
 
-`tofu/terraform.tfvars` is gitignored and holds the organization/project IDs, the Storage Box root password, and the `storagebox_subaccounts` map (per-service passwords and home directories). Subaccounts are keyed by service name via `for_each`, so renaming a key destroys and recreates that subaccount.
+Split by sensitivity:
+
+- `tofu/terraform.tfvars` — gitignored, **non-secret only**: the organization/project IDs and
+  `owner_contact_id`. (`organization_id` is already in cleartext in
+  [bootstrap/main.tf](tofu/bootstrap/main.tf), and `project_id` is the same value, so neither is
+  worth encrypting.)
+- `tofu/secrets.sops.json` — **committed**, sops-encrypted: `storagebox_password` and the
+  `storagebox_subaccounts` map (per-service passwords and home directories). The whole map lives
+  here because OpenTofu cannot merge one variable across two var-files, so it travels as a unit even
+  though `home_directory` is not secret.
+
+Subaccounts are keyed by service name via `for_each`, so renaming a key destroys and recreates that
+subaccount.
+
+The single recipient is the OpenPGP key on the YubiKey; see [.sops.yaml](.sops.yaml). Decrypt to
+`tofu/secrets.auto.tfvars.json`, which OpenTofu auto-loads — JSON was chosen precisely so the
+decrypted artifact is a native var-file needing no conversion. Neither variable has a default, so a
+forgotten decrypt fails loudly instead of planning an empty subaccount map. Full procedure in
+[README](README.md#secrets).
+
+Two pre-commit hooks guard this: `forbid-secret-files` rejects `terraform.tfvars`, state files and a
+decrypted `secrets.auto.tfvars.json` by name; `forbid-decrypted-sops` runs `sops filestatus` on any
+`*.sops.*` file and rejects it if it is not actually encrypted. Its pattern requires a character
+before `.sops.` so the cleartext `.sops.yaml` config is not itself flagged.
+
+`var.storagebox_subaccounts` is **not** marked `sensitive`, and marking it is not a one-line change:
+[modules/storagebox/main.tf](tofu/modules/storagebox/main.tf) does `for_each = var.subaccounts`, and
+OpenTofu rejects a sensitive `for_each`. It would need the keys unwrapped with `nonsensitive()` and
+`sensitive` applied to the password attribute alone.
 
 ## Commits
 

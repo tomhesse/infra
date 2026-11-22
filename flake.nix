@@ -50,7 +50,7 @@
                 exit 1
               ''
             );
-            files = "(^|/)terraform\\.tfvars$|\\.tfstate(\\.backup)?$";
+            files = "(^|/)(terraform\\.tfvars|secrets\\.auto\\.tfvars\\.json)$|\\.tfstate(\\.backup)?$";
           };
 
           # The sops footgun the denylist above cannot catch: decrypting a file

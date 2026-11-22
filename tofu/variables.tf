@@ -32,7 +32,11 @@ variable "storagebox_subaccounts" {
       webdav_enabled       = optional(bool)
     }))
   }))
-  default = {}
+
+  # Deliberately no default. The value comes from secrets.auto.tfvars.json,
+  # which is decrypted on demand and so can be missing; defaulting to {} would
+  # make a forgotten decrypt step look like "destroy every subaccount" instead
+  # of failing outright.
 }
 
 variable "owner_contact_id" {
