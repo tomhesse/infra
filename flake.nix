@@ -53,6 +53,34 @@
             files = "(^|/)terraform\\.tfvars$|\\.tfstate(\\.backup)?$";
           };
 
+          # The sops footgun the denylist above cannot catch: decrypting a file
+          # in place to edit it, then committing before re-encrypting. These
+          # files are meant to be committed -- just never in cleartext. The
+          # pattern needs a character before ".sops." so it skips the
+          # .sops.yaml config itself, which is cleartext by design.
+          # `sops filestatus` exits 0 either way, so the answer is its JSON.
+          forbid-decrypted-sops = {
+            enable = true;
+            name = "forbid committing decrypted sops files";
+            entry = toString (
+              pkgs.writeShellScript "forbid-decrypted-sops" ''
+                status=0
+                for file in "$@"; do
+                  if [ "$(${pkgs.sops}/bin/sops filestatus "$file" \
+                    | ${pkgs.jq}/bin/jq -r '.encrypted')" != "true" ]; then
+                    echo "refusing to commit a decrypted sops file: $file" >&2
+                    status=1
+                  fi
+                done
+                if [ "$status" -ne 0 ]; then
+                  echo "re-encrypt it with: sops encrypt --in-place <file>" >&2
+                fi
+                exit "$status"
+              ''
+            );
+            files = "[^/]\\.sops\\.(ya?ml|json|env)$";
+          };
+
           # OpenTofu, not Terraform, so this is not the built-in hook.
           tofu-fmt = {
             enable = true;
@@ -70,6 +98,7 @@
       devShells.${system}.default = pkgs.mkShell {
         packages = [
           pkgs.opentofu
+          pkgs.sops
         ]
         ++ pre-commit.enabledPackages;
 

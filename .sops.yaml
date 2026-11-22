@@ -1,0 +1,12 @@
+# Secrets are encrypted to the OpenPGP key on the YubiKey
+# (Tom Hesse <contact@tomhesse.xyz>). Only the primary fingerprint is listed:
+# GnuPG resolves it to whichever encryption subkey is currently valid, so
+# rotating that subkey does not mean editing this file.
+#
+# Decryption needs the YubiKey inserted. There is no second recipient and no
+# age fallback, so losing the key means losing access to every file matched
+# below -- the primary secret key is kept offline, back it up before relying
+# on this.
+creation_rules:
+  - path_regex: '[^/]\.sops\.(ya?ml|json|env)$'
+    pgp: 1663EC2E7C8C8E95BE959EB3ABF77DD0DF58CFF4
