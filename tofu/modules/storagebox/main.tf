@@ -29,12 +29,26 @@ resource "hcloud_storage_box" "this" {
   }
 }
 
+# var.subaccounts is sensitive as a whole, because every entry carries a
+# password -- and OpenTofu refuses a sensitive for_each, since the keys would
+# surface in resource addresses anyway. Project out the fields that are not
+# secret so they can drive for_each and be read plainly in plan output; the
+# password is looked up from the sensitive variable at the point of use below.
+locals {
+  subaccount_config = {
+    for name, sa in nonsensitive(var.subaccounts) : name => {
+      home_directory  = sa.home_directory
+      access_settings = sa.access_settings
+    }
+  }
+}
+
 resource "hcloud_storage_box_subaccount" "this" {
-  for_each = var.subaccounts
+  for_each = local.subaccount_config
 
   storage_box_id = hcloud_storage_box.this.id
   description    = each.key
-  password       = each.value.password
+  password       = var.subaccounts[each.key].password
   home_directory = each.value.home_directory
 
   access_settings = {

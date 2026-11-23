@@ -22,6 +22,7 @@ variable "storagebox_password" {
 
 variable "storagebox_subaccounts" {
   description = "Map of subaccounts to create, keyed by name"
+  sensitive   = true
   type = map(object({
     password       = string
     home_directory = string

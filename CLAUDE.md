@@ -145,10 +145,18 @@ decrypted `secrets.auto.tfvars.json` by name; `forbid-decrypted-sops` runs `sops
 `*.sops.*` file and rejects it if it is not actually encrypted. Its pattern requires a character
 before `.sops.` so the cleartext `.sops.yaml` config is not itself flagged.
 
-`var.storagebox_subaccounts` is **not** marked `sensitive`, and marking it is not a one-line change:
-[modules/storagebox/main.tf](tofu/modules/storagebox/main.tf) does `for_each = var.subaccounts`, and
-OpenTofu rejects a sensitive `for_each`. It would need the keys unwrapped with `nonsensitive()` and
-`sensitive` applied to the password attribute alone.
+`var.storagebox_subaccounts` and the module's `var.subaccounts` are both marked `sensitive`. Because
+OpenTofu rejects a sensitive `for_each`, [modules/storagebox/main.tf](tofu/modules/storagebox/main.tf)
+iterates over `local.subaccount_config` — a projection of `nonsensitive(var.subaccounts)` that keeps
+only `home_directory` and `access_settings`, so those stay readable in plan output — and looks the
+password up as `var.subaccounts[each.key].password`, which stays sensitive. Don't collapse that local
+back into `for_each = var.subaccounts`; it fails at plan time. The instance keys are unchanged by this
+construction, so it causes no state churn.
+
+The provider already marks `password` sensitive on both `hcloud_storage_box` and
+`hcloud_storage_box_subaccount`, so plan output was redacted regardless. The variable-level marking is
+the guardrail: it makes an unmarked `output` of those passwords a hard error rather than silent
+exposure.
 
 ## Commits
 
