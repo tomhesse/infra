@@ -5,7 +5,7 @@ output "server" {
 
 output "username" {
   description = "Primary username of the Storage Box"
-  value       = hcloud_storage_box.this.server
+  value       = hcloud_storage_box.this.username
 }
 
 output "subaccounts" {
