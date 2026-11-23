@@ -16,6 +16,11 @@ nix develop   # prompts for Scaleway access/secret key and Hetzner Cloud token
 
 The shell hook exports `SCW_ACCESS_KEY`/`SCW_SECRET_KEY`, mirrors them into `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` (the S3 backend uses the same Scaleway keys), and exports `HCLOUD_TOKEN`.
 
+It also exports `TF_INPUT=0`, so running OpenTofu without `with-secrets` fails immediately instead of
+waiting at an "Enter a value:" prompt for the two secret variables. The apply confirmation still
+prompts, but `tofu init -migrate-state` needs `TF_INPUT=1` — and `-input=true` does **not** override
+the environment variable.
+
 ```sh
 cd tofu
 tofu fmt -recursive       # formatting — run before committing
@@ -25,13 +30,18 @@ tofu apply
 tofu output -json iam_secret_keys | jq -r '.["tem-immich"]'   # read one service's secret
 ```
 
-OpenTofu commands additionally need the Storage Box passwords decrypted (YubiKey required):
+OpenTofu commands additionally need the Storage Box passwords, which the `with-secrets` wrapper
+materialises for exactly one command (YubiKey required):
 
 ```sh
-# The umask matters: plain redirection would leave the cleartext world-readable.
-(umask 077 && sops decrypt tofu/secrets.sops.json > tofu/secrets.auto.tfvars.json)   # auto-loaded; no -var-file
-shred -u tofu/secrets.auto.tfvars.json                                               # when done
+with-secrets tofu plan
+with-secrets fish    # a session, if one decrypt should cover several commands
 ```
+
+The cleartext lands in tmpfs and is symlinked into `tofu/` as `secrets.auto.tfvars.json`, so it is
+auto-loaded with no `-var-file`, and both are removed when the command exits. Decrypting by hand
+still works and is documented in [README](README.md#without-the-wrapper), but it writes cleartext to
+btrfs, where `shred` cannot reliably erase it.
 
 There is no test suite; `tofu fmt`, `tofu validate`, and `tofu plan` are the full feedback loop.
 
@@ -135,9 +145,16 @@ Split by sensitivity:
 Subaccounts are keyed by service name via `for_each`, so renaming a key destroys and recreates that
 subaccount.
 
-The single recipient is the OpenPGP key on the YubiKey; see [.sops.yaml](.sops.yaml). Decrypt to
-`tofu/secrets.auto.tfvars.json`, which OpenTofu auto-loads — JSON was chosen precisely so the
-decrypted artifact is a native var-file needing no conversion. Neither variable has a default, so a
+The single recipient is the OpenPGP key on the YubiKey; see [.sops.yaml](.sops.yaml). The decrypted
+artifact is `tofu/secrets.auto.tfvars.json`, which OpenTofu auto-loads — JSON was chosen precisely so
+it is a native var-file needing no conversion.
+
+The normal path is the `with-secrets` wrapper in [flake.nix](flake.nix), which puts the cleartext in
+tmpfs and **symlinks** it to that path rather than writing a file there. Both halves of that are
+load-bearing: tmpfs because the repo is on copy-on-write btrfs where `shred` cannot erase, and the
+symlink because it keeps the `.auto.tfvars.json` suffix that makes `-var-file` unnecessary. Don't
+"simplify" it into a plain file in the repo. The wrapper runs its command without `exec`, because
+`exec` would discard the `EXIT` trap and leak the cleartext. Neither variable has a default, so a
 forgotten decrypt fails loudly instead of planning an empty subaccount map. Full procedure in
 [README](README.md#secrets).
 

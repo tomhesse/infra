@@ -5,7 +5,7 @@ Homelab infrastructure as code, managed with [OpenTofu](https://opentofu.org/).
 ## Repo layout
 
 ```
-flake.nix                   # Nix dev shell (OpenTofu, sops, credentials)
+flake.nix                   # Nix dev shell (OpenTofu, sops, with-secrets, credentials)
 flake.lock                  # Pinned Nix dependencies
 .sops.yaml                  # sops recipients and which files they apply to
 tofu/
@@ -55,6 +55,10 @@ credentials. The Hetzner token is exported as `HCLOUD_TOKEN` for the Hetzner Clo
 The two secrets are read without echo. Variables that are already set are left alone, so you can
 export them beforehand to skip the prompts or to use the shell non-interactively.
 
+The shell also exports `TF_INPUT=0`, so a missing variable is an immediate error rather than an
+"Enter a value:" prompt. The one command that wants a prompt is `tofu init` when it has state to
+migrate — see [Initialize the root module](#2-initialize-the-root-module).
+
 Entering the shell also installs the pre-commit hooks, which format OpenTofu files, lint Nix, scan
 for secrets, refuse to commit `terraform.tfvars`, a state file or a decrypted
 `secrets.auto.tfvars.json`, and reject a `*.sops.*` file that is not actually encrypted.
@@ -68,8 +72,9 @@ cp tofu/terraform.tfvars.example tofu/terraform.tfvars
 `terraform.tfvars` is gitignored and holds non-secret values only: `organization_id`, `project_id`
 and `owner_contact_id` are required, `region` has a default.
 
-The Storage Box passwords are secrets and live encrypted in `tofu/secrets.sops.json`. Decrypt them
-before running OpenTofu — see [Secrets](#secrets).
+The Storage Box passwords are secrets and live encrypted in `tofu/secrets.sops.json`. Run OpenTofu
+through the `with-secrets` wrapper so they are decrypted only for the duration of the command — see
+[Secrets](#secrets).
 
 ## Secrets
 
@@ -81,24 +86,49 @@ non-secret and stays in cleartext.
 The only recipient is the OpenPGP key on the YubiKey (fingerprint in [.sops.yaml](.sops.yaml)), so
 every command below needs the key inserted and the user PIN.
 
-Decrypt before running OpenTofu. The output filename ends in `.auto.tfvars.json`, so OpenTofu loads
-it automatically alongside `terraform.tfvars` — no `-var-file` flag anywhere:
+Run OpenTofu through `with-secrets`, a wrapper the dev shell provides:
+
+```sh
+with-secrets tofu plan
+with-secrets tofu apply
+with-secrets fish        # a session, to run several commands on one decrypt
+```
+
+It decrypts into tmpfs (`$XDG_RUNTIME_DIR`, falling back to `/dev/shm`) at mode 600, symlinks that
+into `tofu/` as `secrets.auto.tfvars.json`, runs your command, and removes both however the command
+exits — including on Ctrl-C. The cleartext never touches the repo's filesystem, so there is nothing
+to clean up afterwards and nothing for a snapshot to retain.
+
+Because the symlink carries the `.auto.tfvars.json` suffix, OpenTofu loads it automatically
+alongside `terraform.tfvars` — no `-var-file` flag anywhere.
+
+Two refusals are deliberate. A second concurrent `with-secrets` fails fast rather than waiting
+behind a long apply, and the wrapper will not run while a *regular* file sits at
+`tofu/secrets.auto.tfvars.json` — that is the manual artifact below, and it would mask the real one.
+
+Neither `storagebox_password` nor `storagebox_subaccounts` has a default, so running OpenTofu
+without the wrapper fails with "No value for required variable" rather than planning an empty
+subaccount map. That is an immediate failure only because the dev shell sets `TF_INPUT=0`; without
+it OpenTofu would wait at an "Enter a value:" prompt instead.
+
+### Without the wrapper
+
+If you want a long-lived decrypted file — to run many commands, or to inspect it — decrypt by hand
+and remove it when done:
 
 ```sh
 (umask 077 && sops decrypt tofu/secrets.sops.json > tofu/secrets.auto.tfvars.json)
-```
-
-The `umask` is not optional. Shell redirection creates the file with your default permissions, which
-on most setups is world-readable — and this one holds the passwords in cleartext.
-
-That file is gitignored, and the pre-commit hooks refuse it by name. Remove it when done:
-
-```sh
 shred -u tofu/secrets.auto.tfvars.json
 ```
 
-Neither `storagebox_password` nor `storagebox_subaccounts` has a default, so forgetting the decrypt
-step fails with "No value for required variable" rather than planning an empty subaccount map.
+The `umask` is not optional: shell redirection otherwise creates the file with your default
+permissions, which on most setups is world-readable. The file is gitignored and the pre-commit hooks
+refuse it by name.
+
+Note that `shred` cannot guarantee erasure here. This repo lives on btrfs, which is
+copy-on-write — overwriting a file need not touch the blocks that held the old contents, and a
+snapshot keeps them regardless. `shred` still unlinks the file, but treat the contents as having
+existed on disk. That is the reason `with-secrets` uses tmpfs.
 
 To change a password, edit the encrypted file in place — sops decrypts to a temporary file, opens
 `$EDITOR`, and re-encrypts on save:
@@ -166,8 +196,12 @@ tofu apply
 Then uncomment the backend block and migrate the state to the new bucket:
 
 ```sh
-tofu init -migrate-state
+TF_INPUT=1 tofu init -migrate-state
 ```
+
+`TF_INPUT=1` is needed because the dev shell exports `TF_INPUT=0`, and this is the one command that
+has to ask a question — whether to copy the existing state. Note that `-input=true` does **not**
+override the environment variable; only setting `TF_INPUT=1` does.
 
 ### 3. Import existing DNS resources
 
@@ -238,8 +272,8 @@ tofu output -raw secret_key
 
 ## Usage
 
-Needs `tofu/terraform.tfvars` (see [Getting started](#getting-started)) and a decrypted
-`tofu/secrets.auto.tfvars.json` (see [Secrets](#secrets)).
+Needs `tofu/terraform.tfvars` (see [Getting started](#getting-started)), and the commands below must
+be run through `with-secrets` so the Storage Box passwords are available (see [Secrets](#secrets)).
 
 ```sh
 cd tofu

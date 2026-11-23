@@ -91,6 +91,79 @@
           };
         };
       };
+
+      # Materialise the Storage Box secrets for the duration of one command.
+      # The cleartext goes to tmpfs and is symlinked into tofu/ under the
+      # auto-loaded name, so no OpenTofu command needs -var-file; both are
+      # removed when the wrapped command exits, however it exits.
+      with-secrets = pkgs.writeShellApplication {
+        name = "with-secrets";
+
+        runtimeInputs = [
+          pkgs.coreutils
+          pkgs.git
+          pkgs.sops
+          pkgs.util-linux
+        ];
+
+        text = ''
+          umask 077
+
+          if [ "$#" -eq 0 ]; then
+            echo "usage: with-secrets <command> [args...]" >&2
+            exit 64
+          fi
+
+          root="$(git rev-parse --show-toplevel)"
+          encrypted="$root/tofu/secrets.sops.json"
+          link="$root/tofu/secrets.auto.tfvars.json"
+
+          # tmpfs or nothing. Falling back to the repo would put cleartext on
+          # btrfs, where shred cannot reliably erase it and a snapshot would
+          # keep it -- exactly what this wrapper exists to avoid.
+          if [ -n "''${XDG_RUNTIME_DIR:-}" ] && [ -d "''${XDG_RUNTIME_DIR:-}" ]; then
+            runtime="$XDG_RUNTIME_DIR"
+          elif [ -d /dev/shm ]; then
+            runtime=/dev/shm
+          else
+            echo "with-secrets: no tmpfs (XDG_RUNTIME_DIR unset, /dev/shm missing)" >&2
+            exit 1
+          fi
+
+          # A regular file here is the manual decrypt artifact. Don't clobber
+          # it, but don't run either: it holds the same secrets in cleartext
+          # and would mask the one we are about to create.
+          if [ -e "$link" ] && [ ! -L "$link" ]; then
+            echo "with-secrets: $link already exists as a regular file" >&2
+            echo "remove it first -- it holds the same secrets in cleartext" >&2
+            exit 1
+          fi
+
+          # Fail fast rather than block: a second run waiting silently behind a
+          # long apply is more confusing than being told to wait.
+          exec 9>"$runtime/with-secrets.lock"
+          if ! flock -n 9; then
+            echo "with-secrets: another run holds the secrets; wait for it to finish" >&2
+            exit 1
+          fi
+
+          plaintext="$(mktemp --suffix=.json "$runtime/with-secrets.XXXXXXXX")"
+
+          cleanup() {
+            rm -f "$link" "$plaintext"
+          }
+          trap cleanup EXIT INT TERM
+
+          sops decrypt "$encrypted" > "$plaintext"
+
+          # -f because a dangling symlink may survive a killed run.
+          ln -sfn "$plaintext" "$link"
+
+          # Deliberately not `exec`: that would replace this shell and discard
+          # the trap above, leaving the cleartext behind.
+          "$@"
+        '';
+      };
     in
     {
       checks.${system}.pre-commit = pre-commit;
@@ -99,6 +172,7 @@
         packages = [
           pkgs.opentofu
           pkgs.sops
+          with-secrets
         ]
         ++ pre-commit.enabledPackages;
 
@@ -120,6 +194,14 @@
           export AWS_ACCESS_KEY_ID="$SCW_ACCESS_KEY"
           export AWS_SECRET_ACCESS_KEY="$SCW_SECRET_KEY"
           export HCLOUD_TOKEN
+
+          # Without this, running OpenTofu outside `with-secrets` sits at an
+          # "Enter a value:" prompt for the two secret variables instead of
+          # failing, since neither has a default. It does not affect the apply
+          # confirmation, but it does disable the `tofu init` state-migration
+          # prompt -- that one-off needs TF_INPUT=1 (the -input=true flag does
+          # not override this variable).
+          export TF_INPUT=0
         '';
       };
     };
