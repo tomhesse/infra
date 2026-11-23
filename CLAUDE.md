@@ -28,8 +28,9 @@ tofu output -json iam_secret_keys | jq -r '.["tem-immich"]'   # read one service
 OpenTofu commands additionally need the Storage Box passwords decrypted (YubiKey required):
 
 ```sh
-sops decrypt tofu/secrets.sops.json > tofu/secrets.auto.tfvars.json   # auto-loaded; no -var-file
-shred -u tofu/secrets.auto.tfvars.json                                # when done
+# The umask matters: plain redirection would leave the cleartext world-readable.
+(umask 077 && sops decrypt tofu/secrets.sops.json > tofu/secrets.auto.tfvars.json)   # auto-loaded; no -var-file
+shred -u tofu/secrets.auto.tfvars.json                                               # when done
 ```
 
 There is no test suite; `tofu fmt`, `tofu validate`, and `tofu plan` are the full feedback loop.

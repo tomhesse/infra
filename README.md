@@ -85,8 +85,11 @@ Decrypt before running OpenTofu. The output filename ends in `.auto.tfvars.json`
 it automatically alongside `terraform.tfvars` — no `-var-file` flag anywhere:
 
 ```sh
-sops decrypt tofu/secrets.sops.json > tofu/secrets.auto.tfvars.json
+(umask 077 && sops decrypt tofu/secrets.sops.json > tofu/secrets.auto.tfvars.json)
 ```
+
+The `umask` is not optional. Shell redirection creates the file with your default permissions, which
+on most setups is world-readable — and this one holds the passwords in cleartext.
 
 That file is gitignored, and the pre-commit hooks refuse it by name. Remove it when done:
 
