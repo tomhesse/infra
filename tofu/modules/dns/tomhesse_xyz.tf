@@ -107,7 +107,7 @@ resource "scaleway_domain_record" "tomhesse_xyz_txt_dmarc" {
   dns_zone = "tomhesse.xyz"
   type     = "TXT"
   name     = "_dmarc"
-  data     = "v=DMARC1;p=none;rua=mailto:postmaster@tomhesse.xyz"
+  data     = "v=DMARC1;p=none;sp=reject;rua=mailto:postmaster@tomhesse.xyz"
   ttl      = 3600
 }
 
