@@ -187,6 +187,9 @@ resource "scaleway_domain_record" "shrimphouse_xyz_txt_mail_dmarc" {
   dns_zone = "shrimphouse.xyz"
   type     = "TXT"
   name     = var.tem.dmarc_name
-  data     = var.tem.dmarc_config
-  ttl      = 3600
+  # Deliberately not var.tem.dmarc_config: Scaleway generates p=none, and a record at
+  # this subdomain terminates DMARC policy discovery, so it overrides — not inherits —
+  # the root zone's p=reject.
+  data = "v=DMARC1;p=reject;rua=mailto:postmaster@shrimphouse.xyz"
+  ttl  = 3600
 }
