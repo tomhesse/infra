@@ -15,6 +15,7 @@ locals {
   iam_keys = {
     "acme-homeassistant" = { permissions = "DomainsDNSFullAccess", group = "acme" }
     "acme-mimir"         = { permissions = "DomainsDNSFullAccess", group = "acme" }
+    "genai-paperless"    = { permissions = "GenerativeApisModelAccess", group = "apps" }
     "tem-authelia"       = { permissions = "TransactionalEmailEmailFullAccess", group = "apps" }
     "tem-homeassistant"  = { permissions = "TransactionalEmailEmailFullAccess", group = "apps" }
     "tem-immich"         = { permissions = "TransactionalEmailEmailFullAccess", group = "apps" }
