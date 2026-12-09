@@ -77,7 +77,7 @@ rename would destroy and recreate live MX/SPF/DKIM records.
 ### Adding a per-service API key
 
 One edit: add an entry to `local.iam_keys` in [tofu/main.tf](tofu/main.tf), keyed by application name
-(`tem-<service>` or `acme-<service>`), with `{ permissions = <permission set>, group = <expiry group> }`
+(`tem-<service>`, `acme-<service>` or `genai-<service>`), with `{ permissions = <permission set>, group = <expiry group> }`
 as the value. Outputs are derived, so there is nothing to add in
 [tofu/outputs.tf](tofu/outputs.tf). Commit as `feat(iam): add TEM API key for <service>`.
 
@@ -88,7 +88,7 @@ This used to be three edits that all had to agree, which produced a real bug (co
 "use correct module output for sabnzbd", where one service's outputs pointed at another's module).
 That class of mistake is now impossible.
 
-Permission sets in use: `DomainsDNSFullAccess` for ACME/DNS-01 keys, `TransactionalEmailEmailFullAccess` for mail-sending keys.
+Permission sets in use: `DomainsDNSFullAccess` for ACME/DNS-01 keys, `TransactionalEmailEmailFullAccess` for mail-sending keys, `GenerativeApisModelAccess` for Generative APIs inference keys.
 
 ### Key expiry groups
 
