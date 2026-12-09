@@ -29,6 +29,7 @@ locals {
     "tem-sabnzbd"        = { permissions = "TransactionalEmailEmailFullAccess", group = "apps" }
     "tem-seer"           = { permissions = "TransactionalEmailEmailFullAccess", group = "apps" }
     "tem-sonarr"         = { permissions = "TransactionalEmailEmailFullAccess", group = "apps" }
+    "tem-sonarr-anime"   = { permissions = "TransactionalEmailEmailFullAccess", group = "apps" }
     "tem-tyr"            = { permissions = "TransactionalEmailEmailFullAccess", group = "hosts" }
   }
 }
