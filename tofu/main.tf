@@ -22,6 +22,7 @@ locals {
     "tem-loki"           = { permissions = "TransactionalEmailEmailFullAccess", group = "hosts" }
     "tem-mimir"          = { permissions = "TransactionalEmailEmailFullAccess", group = "hosts" }
     "tem-nextcloud"      = { permissions = "TransactionalEmailEmailFullAccess", group = "apps" }
+    "tem-paperless"      = { permissions = "TransactionalEmailEmailFullAccess", group = "apps" }
     "tem-prowlarr"       = { permissions = "TransactionalEmailEmailFullAccess", group = "apps" }
     "tem-radarr"         = { permissions = "TransactionalEmailEmailFullAccess", group = "apps" }
     "tem-sabnzbd"        = { permissions = "TransactionalEmailEmailFullAccess", group = "apps" }
