@@ -4,11 +4,11 @@ terraform {
   required_providers {
     scaleway = {
       source  = "scaleway/scaleway"
-      version = "2.94.1"
+      version = "2.95.0"
     }
     hcloud = {
       source  = "hetznercloud/hcloud"
-      version = "1.71.0"
+      version = "1.72.0"
     }
   }
 }
