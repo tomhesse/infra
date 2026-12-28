@@ -26,11 +26,9 @@ locals {
     "tem-paperless"      = { permissions = "TransactionalEmailEmailFullAccess", group = "apps" }
     "tem-prowlarr"       = { permissions = "TransactionalEmailEmailFullAccess", group = "apps" }
     "tem-radarr"         = { permissions = "TransactionalEmailEmailFullAccess", group = "apps" }
-    "tem-radarr-anime"   = { permissions = "TransactionalEmailEmailFullAccess", group = "apps" }
     "tem-sabnzbd"        = { permissions = "TransactionalEmailEmailFullAccess", group = "apps" }
     "tem-seer"           = { permissions = "TransactionalEmailEmailFullAccess", group = "apps" }
     "tem-sonarr"         = { permissions = "TransactionalEmailEmailFullAccess", group = "apps" }
-    "tem-sonarr-anime"   = { permissions = "TransactionalEmailEmailFullAccess", group = "apps" }
     "tem-tyr"            = { permissions = "TransactionalEmailEmailFullAccess", group = "hosts" }
   }
 }
