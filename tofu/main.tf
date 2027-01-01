@@ -6,7 +6,7 @@ locals {
   # plan stays empty between rotations. README has the schedule and the next target.
   iam_key_expiry = {
     acme  = "2027-11-15T00:00:00Z"
-    apps  = "2027-05-02T00:00:00Z"
+    apps  = "2027-12-27T00:00:00Z"
     hosts = "2027-05-02T00:00:00Z"
   }
 
